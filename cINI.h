@@ -36,13 +36,13 @@ const char* cINI_Version(void);
 
 cINI * cINI_Parse(const char *value);
 cINI * cINI_ParseWithLength(const char *value, size_t buffer_length);
+cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end, bool require_null_terminated);
+cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end, bool require_null_terminated);
 
 char * cINI_Print(const cINI *item);
 void cINI_Delete(cINI *item);
 
 const char * cINI_GetErrorPtr(void);
-
-char * cINI_GetStringValue(const cINI * const item);
 
 bool cINI_IsString(const cINI * const item);
 bool cINI_IsSection(const cINI * const item);
