@@ -26,9 +26,9 @@ const char* cINI_Version(void)
     return version;
 }
 
-static cINI *cINI_New_Item()
+static cINI *cINI_New_Item(void)
 {
-    cINI* node = calloc(1, sizeof(cINI));
+    cINI* node = (cINI *)calloc(1, sizeof(cINI));
     return node;
 }
 
@@ -125,7 +125,7 @@ static unsigned char* ensure(printbuffer * const p, size_t needed)
         newsize = needed * 2;
     }
 
-    newbuffer = realloc(p->buffer, newsize);
+    newbuffer = (unsigned char*)realloc(p->buffer, newsize);
     if (newbuffer == NULL)
     {
         free(p->buffer);
@@ -516,7 +516,7 @@ static bool parse_string(char **ret, parse_buffer * const input_buffer, const un
 
         /* This is at most how much we need for the output */
         allocation_length = (size_t) (input_end - buffer_at_offset(input_buffer)) - skipped_bytes;
-        output = malloc(allocation_length + sizeof(""));
+        output = (unsigned char *)malloc(allocation_length + sizeof(""));
         if (output == NULL)
         {
             goto fail; /* allocation failure */
@@ -652,6 +652,7 @@ static bool print_entry(const cINI * const item, printbuffer * const output_buff
 static bool parse_entry(cINI * const item, parse_buffer * const buffer)
 {
     const unsigned char delimiter_key[] = { '=', ':', '\n', '\0' };
+    const unsigned char delimiter_value[] = { '\n', '\0' };
 
     if (!parse_string(&item->name, buffer, delimiter_key))
     {
@@ -662,8 +663,6 @@ static bool parse_entry(cINI * const item, parse_buffer * const buffer)
         || buffer_at_offset(buffer)[0] == ':')
     {
         buffer->offset++;
-
-        const unsigned char delimiter_value[] = { '\n', '\0' };
         if (!parse_string(&item->value, buffer, delimiter_value))
         {
             return false;
@@ -817,14 +816,14 @@ fail:
 
 static bool parse_section(cINI * const item, parse_buffer * const buffer)
 {
+    const unsigned char delimiter[] = { ']', '\n', '\0' };
+
     if (can_access_at_index(buffer, 0)
         && buffer_at_offset(buffer)[0] != '[')
     {
         return false;
     }
     buffer->offset++;
-
-    const unsigned char delimiter[] = { ']', '\n', '\0' };
 
     if (!parse_string(&item->name, buffer, delimiter))
     {
@@ -869,7 +868,7 @@ static unsigned char *print_ini(const cINI * const item)
     memset(buffer, 0, sizeof(buffer));
 
     /* create buffer */
-    buffer->buffer = (unsigned char*) malloc(default_buffer_size);
+    buffer->buffer = (unsigned char *)malloc(default_buffer_size);
     buffer->length = default_buffer_size;
     if (buffer->buffer == NULL)
     {

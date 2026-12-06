@@ -10,26 +10,22 @@ extern "C"
 #include <stdbool.h>
 
 /* cINI Types: */
-#define cINI_Invalid (0)
-#define cINI_Entry  (1 << 0)
-#define cINI_Section (1 << 1)
+#define cINI_Entry   (0)
+#define cINI_Section (1 << 0)
 
 /* project version */
 #define CINI_VERSION_MAJOR 1
 #define CINI_VERSION_MINOR 0
 #define CINI_VERSION_PATCH 0
 
+/* The cINI structure: */
 typedef struct cINI {
-    struct cINI *next;          // Next sibling
-    struct cINI *prev;          // Previous sibling
-
-    struct cINI *child;         // First child
-
-    int type;                   // Value type
-
-    char *value;                // Value (NULL for sections)
-
-    char *name;                 // Section name or key name
+    struct cINI *next;
+    struct cINI *prev;
+    struct cINI *child;
+    int type;
+    char *value;
+    char *name;
 } cINI;
 
 const char* cINI_Version(void);
