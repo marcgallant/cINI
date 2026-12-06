@@ -10,6 +10,7 @@ typedef struct {
     const unsigned char *ini;
     size_t position;
 } error;
+
 static error global_error = { NULL, 0 };
 
 const char * cINI_GetErrorPtr(void)
@@ -154,7 +155,7 @@ static void update_offset(printbuffer * const buffer)
 }
 
 /* Render the cstring provided to an escaped version that can be printed. */
-static bool print_string_ptr(const unsigned char * const input, printbuffer * const output_buffer)
+static bool print_string(const unsigned char * const input, printbuffer * const output_buffer)
 {
     const unsigned char *input_pointer = NULL;
     unsigned char *output = NULL;
@@ -171,12 +172,12 @@ static bool print_string_ptr(const unsigned char * const input, printbuffer * co
     /* empty string */
     if (input == NULL)
     {
-        output = ensure(output_buffer, sizeof("\"\""));
+        output = ensure(output_buffer, sizeof(""));
         if (output == NULL)
         {
             return false;
         }
-        strcpy((char*)output, "\"\"");
+        strcpy((char*)output, "");
 
         return true;
     }
@@ -186,7 +187,6 @@ static bool print_string_ptr(const unsigned char * const input, printbuffer * co
     {
         switch (*input_pointer)
         {
-            case '\"':
             case '\\':
             case '\b':
             case '\f':
@@ -207,7 +207,7 @@ static bool print_string_ptr(const unsigned char * const input, printbuffer * co
     }
     output_length = (size_t)(input_pointer - input) + escape_characters;
 
-    output = ensure(output_buffer, output_length + sizeof("\"\""));
+    output = ensure(output_buffer, output_length + sizeof(""));
     if (output == NULL)
     {
         return false;
@@ -216,20 +216,17 @@ static bool print_string_ptr(const unsigned char * const input, printbuffer * co
     /* no characters have to be escaped */
     if (escape_characters == 0)
     {
-        output[0] = '\"';
-        memcpy(output + 1, input, output_length);
-        output[output_length + 1] = '\"';
-        output[output_length + 2] = '\0';
+        memcpy(output, input, output_length);
+        output[output_length + 1] = '\0';
 
         return true;
     }
 
-    output[0] = '\"';
-    output_pointer = output + 1;
+    output_pointer = output;
     /* copy the string */
     for (input_pointer = input; *input_pointer != '\0'; (void)input_pointer++, output_pointer++)
     {
-        if ((*input_pointer > 31) && (*input_pointer != '\"') && (*input_pointer != '\\'))
+        if ((*input_pointer > 31) && (*input_pointer != '\\'))
         {
             /* normal character, copy */
             *output_pointer = *input_pointer;
@@ -269,37 +266,9 @@ static bool print_string_ptr(const unsigned char * const input, printbuffer * co
             }
         }
     }
-    output[output_length + 1] = '\"';
-    output[output_length + 2] = '\0';
+    output[output_length + 1] = '\0';
 
     return true;
-}
-
-/* Invoke print_string_ptr (which is useful) on an item. */
-static bool print_string(const cINI * const item, printbuffer * const output_buffer)
-{
-    unsigned char *output_pointer = NULL;
-
-    if (output_buffer == NULL || !cINI_IsString(item))
-    {
-        return false;
-    }
-
-    if (!print_string_ptr((unsigned char *)item->name, output_buffer))
-    {
-        return false;
-    }
-
-    output_pointer = ensure(output_buffer, 1);
-    if (output_pointer == NULL)
-    {
-        return false;
-    }
-
-    *output_pointer = '=';
-    output_buffer->offset++;
-
-    return print_string_ptr((unsigned char*)item->value, output_buffer);
 }
 
 /* parse 4 digit hexadecimal number */
@@ -460,11 +429,62 @@ fail:
     return 0;
 }
 
-/* Parse the input text into an unescaped cinput, and populate item. */
-static bool parse_string_ptr(char ** ret, parse_buffer * const input_buffer)
+static bool is_delimiter(const unsigned char c, const unsigned char delimiter[])
 {
-    const unsigned char *input_pointer = buffer_at_offset(input_buffer) + 1;
-    const unsigned char *input_end = buffer_at_offset(input_buffer) + 1;
+    size_t i = 0;
+    while (delimiter[i] != '\0') {
+        if (c == delimiter[i])
+        {
+            return true;
+        }
+        i++;
+    }
+
+    return false;
+}
+
+static bool is_ws(const unsigned char c)
+{
+    return (c == ' ') || (c == '\t') || (c == '\r') || (c == '\f') || (c == '\v');
+}
+
+static void skip_ws(parse_buffer * const buffer)
+{
+    while (can_access_at_index(buffer, 0) && is_ws(buffer_at_offset(buffer)[0]))
+    {
+        buffer->offset++;
+    }
+}
+
+static char *dup_trimmed(const unsigned char *start, const unsigned char *end)
+{
+    size_t length;
+    char *out;
+
+    while ((start < end) && is_ws(*start))
+    {
+        start++;
+    }
+
+    while ((end > start) && is_ws(end[-1]))
+    {
+        end--;
+    }
+
+    length = (size_t)(end - start);
+    out = (char *)malloc(length + 1);
+    if (out != NULL)
+    {
+        memcpy(out, start, length);
+        out[length] = '\0';
+    }
+    return out;
+}
+
+static bool parse_string(char **ret, parse_buffer * const input_buffer, const unsigned char delimiter[])
+{
+    const unsigned char *input_pointer = buffer_at_offset(input_buffer);
+    const unsigned char *input_end = buffer_at_offset(input_buffer);
     unsigned char *output_pointer = NULL;
     unsigned char *output = NULL;
 
@@ -473,9 +493,7 @@ static bool parse_string_ptr(char ** ret, parse_buffer * const input_buffer)
         size_t allocation_length = 0;
         size_t skipped_bytes = 0;
         while (((size_t)(input_end - input_buffer->content) < input_buffer->length)
-            && (*input_end != '\n')
-            && (*input_end != '=')
-            && (*input_end != ':')) //TODO
+            && !is_delimiter(*input_end, delimiter))
         {
             /* is escape sequence */
             if (input_end[0] == '\\')
@@ -491,9 +509,7 @@ static bool parse_string_ptr(char ** ret, parse_buffer * const input_buffer)
             input_end++;
         }
         if (((size_t)(input_end - input_buffer->content) >= input_buffer->length)
-            || (*input_end != '\n')
-            && (*input_end != '=')
-            && (*input_end != ':')) //TODO
+            || !is_delimiter(*input_end, delimiter))
         {
             goto fail; /* string ended unexpectedly */
         }
@@ -567,10 +583,10 @@ static bool parse_string_ptr(char ** ret, parse_buffer * const input_buffer)
     /* zero terminate the output */
     *output_pointer = '\0';
 
-    *ret = (char*)output;
+    *ret = dup_trimmed(output, output_pointer);
+    free(output);
 
     input_buffer->offset = (size_t) (input_end - input_buffer->content);
-    input_buffer->offset++;
 
     return true;
 
@@ -589,80 +605,72 @@ fail:
     return false;
 }
 
-/* Utility to jump whitespace and cr/lf */
-static parse_buffer *buffer_skip_whitespace(parse_buffer * const buffer)
+static bool print_entry(const cINI * const item, printbuffer * const output_buffer)
 {
-    if ((buffer == NULL) || (buffer->content == NULL))
-    {
-        return NULL;
-    }
+    unsigned char *output_pointer = NULL;
 
-    if (cannot_access_at_index(buffer, 0))
-    {
-        return buffer;
-    }
-
-    while (can_access_at_index(buffer, 0) && (buffer_at_offset(buffer)[0] <= 32))
-    {
-       buffer->offset++;
-    }
-
-    if (buffer->offset == buffer->length)
-    {
-        buffer->offset--;
-    }
-
-    return buffer;
-}
-
-/* skip the UTF-8 BOM (byte order mark) if it is at the beginning of a buffer */
-static parse_buffer *skip_utf8_bom(parse_buffer * const buffer)
-{
-    if ((buffer == NULL) || (buffer->content == NULL) || (buffer->offset != 0))
-    {
-        return NULL;
-    }
-
-    if (can_access_at_index(buffer, 4) && (strncmp((const char*)buffer_at_offset(buffer), "\xEF\xBB\xBF", 3) == 0))
-    {
-        buffer->offset += 3;
-    }
-
-    return buffer;
-}
-
-static bool parse_string(cINI * const item, parse_buffer * const input_buffer) {
-    //TODO check comment
-
-    if (buffer_at_offset(input_buffer)[0] != ';'
-        || buffer_at_offset(input_buffer)[0] == '#')
-    {
-        //TODO
-    }
-
-    if (!parse_string_ptr(&item->name, input_buffer)) //TODO empty lines
+    if (output_buffer == NULL || !cINI_IsEntry(item))
     {
         return false;
     }
 
-    buffer_skip_whitespace(input_buffer);
-    if (buffer_at_offset(input_buffer)[0] != '='
-        || buffer_at_offset(input_buffer)[0] == ':')
+    if (!print_string((unsigned char *)item->name, output_buffer))
     {
-        input_buffer->offset++;
-        buffer_skip_whitespace(input_buffer);
+        return false;
+    }
+    update_offset(output_buffer);
 
-        if (!parse_string_ptr(&item->value, input_buffer))
+    if (item->value) {
+        output_pointer = ensure(output_buffer, 1);
+        if (output_pointer == NULL)
         {
-            item->value = calloc(1, sizeof(char));
+            return false;
+        }
+
+        *output_pointer++ = '=';
+        output_buffer->offset++;
+
+        if (!print_string((unsigned char*)item->value, output_buffer))
+        {
+            return false;
+        }
+        update_offset(output_buffer);
+    }
+
+    output_pointer = ensure(output_buffer, 1);
+    if (output_pointer == NULL)
+    {
+        return false;
+    }
+
+    *output_pointer++ = '\n';
+    output_buffer->offset++;
+
+    return true;
+}
+
+static bool parse_entry(cINI * const item, parse_buffer * const buffer)
+{
+    const unsigned char delimiter_key[] = { '=', ':', '\n', '\0' };
+
+    if (!parse_string(&item->name, buffer, delimiter_key))
+    {
+        return false;
+    }
+
+    if (buffer_at_offset(buffer)[0] == '='
+        || buffer_at_offset(buffer)[0] == ':')
+    {
+        buffer->offset++;
+
+        const unsigned char delimiter_value[] = { '\n', '\0' };
+        if (!parse_string(&item->value, buffer, delimiter_value))
+        {
+            return false;
         }
     }
-    else
-    {
-        item->value = calloc(1, sizeof(char));
-    }
 
-    item->type = cINI_String;
+    item->type = cINI_Entry;
 
     return true;
 }
@@ -680,143 +688,121 @@ static bool print_section(const cINI * const item, printbuffer * const output_bu
 
     while (current_section) {
 
-        cINI *current_element = item->child;
+        cINI *current_entry = current_section->child;
+
         /* Compose the output array. */
         /* opening square bracket */
-        output_pointer = ensure(output_buffer, 1);
-        if (output_pointer == NULL)
+        if (current_section->name)
         {
-            return false;
-        }
+            output_pointer = ensure(output_buffer, 1);
+            if (output_pointer == NULL)
+            {
+                return false;
+            }
+            *output_pointer = '[';
+            output_buffer->offset++;
 
-        *output_pointer = '[';
-        output_buffer->offset++;
-
-        if (!print_string_ptr((unsigned char*)current_section->name, output_buffer))
-        {
-            return false;
-        }
-
-        output_pointer = ensure(output_buffer, 2);
-        if (output_pointer == NULL)
-        {
-            return false;
-        }
-        *output_pointer++ = ']';
-        *output_pointer++ = '\0';
-        output_buffer->offset += 2;
-
-        while (current_element != NULL)
-        {
-            if (!print_string(current_element, output_buffer))
+            if (!print_string((unsigned char*)current_section->name, output_buffer))
             {
                 return false;
             }
             update_offset(output_buffer);
-            if (current_element->next)
+
+            output_pointer = ensure(output_buffer, 2);
+            if (output_pointer == NULL)
             {
-                output_pointer = ensure(output_buffer, 2);
-                if (output_pointer == NULL)
-                {
-                    return false;
-                }
-                *output_pointer++ = ',';
-                *output_pointer = '\0';
-                output_buffer->offset += 2;
+                return false;
             }
-            current_element = current_element->next;
+            *output_pointer++ = ']';
+            *output_pointer++ = '\n';
+            output_buffer->offset += 2;
+        }
+
+        while (current_entry != NULL)
+        {
+            if (!print_entry(current_entry, output_buffer))
+            {
+                return false;
+            }
+            update_offset(output_buffer);
+
+            current_entry = current_entry->next;
         }
 
         current_section = current_section->next;
     }
 
-    output_pointer = ensure(output_buffer, 1);
-    if (output_pointer == NULL)
-    {
-        return false;
-    }
-    *output_pointer = '\0';
-
     return true;
 }
 
-static bool parse_section(cINI * const item, parse_buffer * const input_buffer) //FIXME
+static bool parse_body(cINI * const item, parse_buffer * const buffer)
 {
     cINI *head = NULL; /* head of the linked list */
     cINI *current_item = NULL;
 
-    if (buffer_at_offset(input_buffer)[0] != '[')
+    skip_ws(buffer);
+    while (can_access_at_index(buffer, 0)
+        && buffer_at_offset(buffer)[0] != '['
+        && buffer_at_offset(buffer)[0] != '\0')
     {
-        /* not an section */
-        goto fail;
-    }
-
-    input_buffer->offset++;
-    buffer_skip_whitespace(input_buffer);
-    if (can_access_at_index(input_buffer, 0) && (buffer_at_offset(input_buffer)[0] == ']'))
-    {
-        /* empty array */
-        goto success;
-    }
-
-    /* check if we skipped to the end of the buffer */
-    if (cannot_access_at_index(input_buffer, 0))
-    {
-        input_buffer->offset--;
-        goto fail;
-    }
-
-    /* step back to character in front of the first element */
-    input_buffer->offset--;
-    /* loop through the comma separated array elements */
-    do
-    {
-        /* allocate next item */
-        cINI *new_item = cINI_New_Item(); //TODO
-        if (new_item == NULL)
+        if (can_access_at_index(buffer, 0)
+            && buffer_at_offset(buffer)[0] == '\n')
         {
-            goto fail; /* allocation failure */
+            buffer->offset++;
         }
-
-        /* attach next item to list */
-        if (head == NULL)
+        else if (can_access_at_index(buffer, 0)
+            && (buffer_at_offset(buffer)[0] == ';'
+            || buffer_at_offset(buffer)[0] == '#'))
         {
-            /* start the linked list */
-            current_item = head = new_item;
+            buffer->offset++;
+
+            while (can_access_at_index(buffer, 0)
+                && buffer_at_offset(buffer)[0] != '\n')
+            {
+                buffer->offset++;
+            }
+            buffer->offset++;
         }
         else
         {
-            /* add to the end and advance */
-            current_item->next = new_item;
-            new_item->prev = current_item;
-            current_item = new_item;
+            cINI *new_item = cINI_New_Item();
+            if (new_item == NULL)
+            {
+                goto fail; /* allocation failure */
+            }
+
+            /* attach next item to list */
+            if (head == NULL)
+            {
+                /* start the linked list */
+                current_item = head = new_item;
+            }
+            else
+            {
+                /* add to the end and advance */
+                current_item->next = new_item;
+                new_item->prev = current_item;
+                current_item = new_item;
+            }
+
+            if (!parse_entry(current_item, buffer))
+            {
+                goto fail;
+            }
+
+            if (can_access_at_index(buffer, 0)
+                && buffer_at_offset(buffer)[0] != '\n')
+            {
+                goto fail;
+            }
+
+            buffer->offset++;
         }
-
-        /* parse next value */
-        input_buffer->offset++;
-        buffer_skip_whitespace(input_buffer);
-        if (!parse_string(current_item, input_buffer))
-        {
-            goto fail; /* failed to parse value */
-        }
-        buffer_skip_whitespace(input_buffer);
-    }
-    while (can_access_at_index(input_buffer, 0) && (buffer_at_offset(input_buffer)[0] == ','));
-
-    if (cannot_access_at_index(input_buffer, 0) || buffer_at_offset(input_buffer)[0] != ']')
-    {
-        goto fail; /* expected end of array */
-    }
-
-success:
-    if (head != NULL) {
-        head->prev = current_item;
+        skip_ws(buffer);
     }
 
     item->type = cINI_Section;
     item->child = head;
-
-    input_buffer->offset++;
 
     return true;
 
@@ -829,7 +815,52 @@ fail:
     return false;
 }
 
-static unsigned char *print(const cINI * const item)
+static bool parse_section(cINI * const item, parse_buffer * const buffer)
+{
+    if (can_access_at_index(buffer, 0)
+        && buffer_at_offset(buffer)[0] != '[')
+    {
+        return false;
+    }
+    buffer->offset++;
+
+    const unsigned char delimiter[] = { ']', '\n', '\0' };
+
+    if (!parse_string(&item->name, buffer, delimiter))
+    {
+        return false;
+    }
+
+    if (can_access_at_index(buffer, 0)
+        && buffer_at_offset(buffer)[0] != ']')
+    {
+        return false;
+    }
+    buffer->offset++;
+
+    while (can_access_at_index(buffer, 0)
+        && buffer_at_offset(buffer)[0] != '\n')
+    {
+        buffer->offset++;
+    }
+
+    if (can_access_at_index(buffer, 0)
+        && buffer_at_offset(buffer)[0] != '\n')
+    {
+        return false;
+    }
+
+    buffer->offset++;
+
+    if (!parse_body(item, buffer))
+    {
+        return false;
+    }
+
+    return true;
+}
+
+static unsigned char *print_ini(const cINI * const item)
 {
     static const size_t default_buffer_size = 256;
     printbuffer buffer[1];
@@ -876,13 +907,59 @@ fail:
     return NULL;
 }
 
+/* skip the UTF-8 BOM (byte order mark) if it is at the beginning of a buffer */
+static void skip_utf8_bom(parse_buffer * const buffer)
+{
+    if (can_access_at_index(buffer, 4)
+        && (strncmp((const char*)buffer_at_offset(buffer), "\xEF\xBB\xBF", 3) == 0))
+    {
+        buffer->offset += 3;
+    }
+}
+
+static bool parse_ini(cINI * const item, parse_buffer * const buffer)
+{
+    cINI *current_item = NULL;
+
+    skip_utf8_bom(buffer);
+
+    /* start the linked list */
+    current_item = item;
+
+    if (!parse_body(current_item, buffer))
+    {
+        return false;
+    }
+
+    while (can_access_at_index(buffer, 0) && buffer_at_offset(buffer)[0] != '\0')
+    {
+        cINI *new_item = cINI_New_Item();
+        if (new_item == NULL)
+        {
+            return false; /* allocation failure */
+        }
+
+        /* add to the end and advance */
+        current_item->next = new_item;
+        new_item->prev = current_item;
+        current_item = new_item;
+
+        if (!parse_section(current_item, buffer))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 /* Render a cINI item/entity/structure to text. */
 char * cINI_Print(const cINI *item)
 {
-    return (char*)print(item);
+    return (char*)print_ini(item);
 }
 
-cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end, bool require_null_terminated)
+cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end)
 {
     size_t buffer_length;
 
@@ -894,11 +971,11 @@ cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end, bool
     /* Adding null character size due to require_null_terminated. */
     buffer_length = strlen(value) + sizeof("");
 
-    return cINI_ParseWithLengthOpts(value, buffer_length, return_parse_end, require_null_terminated);
+    return cINI_ParseWithLengthOpts(value, buffer_length, return_parse_end);
 }
 
 /* Parse an object - create a new root, and populate. */
-cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end, bool require_null_terminated)
+cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end)
 {
     parse_buffer buffer = { 0, 0, 0 };
     cINI *item = NULL;
@@ -912,31 +989,27 @@ cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const c
         goto fail;
     }
 
+    item = cINI_New_Item();
+    if (item == NULL)
+    {
+        goto fail; /* allocation failure */
+    }
+
     buffer.content = (const unsigned char*)value;
     buffer.length = buffer_length;
     buffer.offset = 0;
 
-    item = cINI_New_Item();
-    if (item == NULL) /* memory fail */
-    {
-        goto fail;
-    }
-
-    if (!parse_section(item, buffer_skip_whitespace(skip_utf8_bom(&buffer))))
+    if (!parse_ini(item, &buffer))
     {
         /* parse failure. ep is set. */
         goto fail;
     }
 
-    /* if we require null-terminated JSON without appended garbage, skip and then check for a null terminator */
-    if (require_null_terminated)
+    if ((buffer.offset >= buffer.length) || buffer_at_offset(&buffer)[0] != '\0')
     {
-        buffer_skip_whitespace(&buffer);
-        if ((buffer.offset >= buffer.length) || buffer_at_offset(&buffer)[0] != '\0')
-        {
-            goto fail;
-        }
+        goto fail;
     }
+
     if (return_parse_end)
     {
         *return_parse_end = (const char*)buffer_at_offset(&buffer);
@@ -979,22 +1052,22 @@ fail:
 /* Default options for cINI_Parse */
 cINI * cINI_Parse(const char *value)
 {
-    return cINI_ParseWithOpts(value, 0, 0);
+    return cINI_ParseWithOpts(value, 0);
 }
 
 cINI * cINI_ParseWithLength(const char *value, size_t buffer_length)
 {
-    return cINI_ParseWithLengthOpts(value, buffer_length, 0, 0);
+    return cINI_ParseWithLengthOpts(value, buffer_length, 0);
 }
 
-bool cINI_IsString(const cINI * const item)
+bool cINI_IsEntry(const cINI * const item)
 {
     if (item == NULL)
     {
         return false;
     }
 
-    return (item->type & 0xFF) == cINI_String;
+    return (item->type & 0xFF) == cINI_Entry;
 }
 
 bool cINI_IsSection(const cINI * const item)

@@ -11,7 +11,7 @@ extern "C"
 
 /* cINI Types: */
 #define cINI_Invalid (0)
-#define cINI_String  (1 << 0)
+#define cINI_Entry  (1 << 0)
 #define cINI_Section (1 << 1)
 
 /* project version */
@@ -36,15 +36,15 @@ const char* cINI_Version(void);
 
 cINI * cINI_Parse(const char *value);
 cINI * cINI_ParseWithLength(const char *value, size_t buffer_length);
-cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end, bool require_null_terminated);
-cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end, bool require_null_terminated);
+cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end);
+cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end);
 
 char * cINI_Print(const cINI *item);
 void cINI_Delete(cINI *item);
 
 const char * cINI_GetErrorPtr(void);
 
-bool cINI_IsString(const cINI * const item);
+bool cINI_IsEntry(const cINI * const item);
 bool cINI_IsSection(const cINI * const item);
 
 #ifdef __cplusplus
