@@ -1179,6 +1179,86 @@ bool cINI_HasEntry(const cINI * const section, const char *key)
     return cINI_GetEntry(section, key) ? 1 : 0;
 }
 
+const char * cINI_GetEntryValue(const cINI * const entry)
+{
+    if (!cINI_IsEntry(entry))
+    {
+        return NULL;
+    }
+    return entry->value;
+}
+
+
+static char *cINI_strdup(const char *s)
+{
+    size_t len = strlen(s) + 1;
+    char *copy = (char *)malloc(len);
+    if (copy != NULL)
+    {
+        memcpy(copy, s, len);
+    }
+    return copy;
+}
+
+bool cINI_SetEntryValue(cINI * entry, const char *value)
+{
+    char *copy = NULL;
+
+    if (!cINI_IsEntry(entry))
+    {
+        return false;
+    }
+
+    copy = cINI_strdup(value);
+    if (copy == NULL)
+    {
+        return false;
+    }
+
+    free(entry->value);
+    entry->value = copy;
+
+    return true;
+}
+
+const char * cINI_GetValue(cINI * root, const char *name, const char * const key)
+{
+    cINI * section = cINI_GetSection(root, name);
+    cINI *entry = NULL;
+
+    if (section == NULL)
+    {
+        return NULL;
+    }
+
+    entry = cINI_GetEntry(section, key);
+    if (entry == NULL)
+    {
+        return NULL;
+    }
+
+    return cINI_GetEntryValue(entry);
+}
+
+bool cINI_SetValue(cINI * root, const char *name, const char * const key, const char * value)
+{
+    cINI * section = cINI_GetSection(root, name);
+    cINI *entry = NULL;
+
+    if (section == NULL)
+    {
+        return false;
+    }
+
+    entry = cINI_GetEntry(section, key);
+    if (entry == NULL)
+    {
+        return false;
+    }
+
+    return cINI_SetEntryValue(entry, value);
+}
+
 bool cINI_IsEntry(const cINI * const item)
 {
     if (item == NULL)
@@ -1198,3 +1278,70 @@ bool cINI_IsSection(const cINI * const item)
 
     return (item->type & 0xFF) == cINI_Section;
 }
+
+static cINI *cINI_NewNode(int type, const char *name, const char *value)
+{
+    cINI *node = (cINI *)calloc(1, sizeof(cINI));
+    if (node == NULL)
+    {
+        return NULL;
+    }
+
+    node->type = type;
+
+    if (name != NULL)
+    {
+        node->name = cINI_strdup(name);
+        if (node->name == NULL)
+        {
+            free(node);
+            return NULL;
+        }
+    }
+
+    if (value != NULL)
+    {
+        node->value = cINI_strdup(value);
+        if (node->value == NULL)
+        {
+            free(node->name);
+            free(node);
+            return NULL;
+        }
+    }
+
+    return node;
+}
+
+
+cINI * cINI_Create(void)
+{
+    return cINI_NewNode(cINI_Section, NULL, NULL);
+}
+
+cINI * cINI_CreateEntry(const char * const key, const char * const value)
+{
+    return cINI_NewNode(cINI_Entry, key, value);
+}
+
+cINI * cINI_CreateSection(const char * const name)
+{
+    return cINI_NewNode(cINI_Section, name, NULL);
+}
+
+cINI * cINI_AddSection(cINI *root, const char *name);
+cINI * cINI_AddEntryToSection(cINI *section, const char *key, const char *value);
+
+cINI * cINI_DetachEntryViaPointer(cINI *section, cINI * const entry);
+cINI * cINI_DetachEntryFromSection(cINI *section, const char *key);
+cINI * cINI_DetachEntryFromSectionCaseSensitive(cINI *section, const char *key);
+
+void cINI_DeleteEntryFromSection(cINI *section, const char *key);
+void cINI_DeleteEntryFromSectionCaseSensitive(cINI *section, const char *key);
+
+cINI * cINI_DetachSectionViaPointer(cINI *root, cINI * const section);
+cINI * cINI_DetachSection(cINI *root, const char *name);
+cINI * cINI_DetachSectionCaseSensitive(cINI *root, const char *name);
+
+void cINI_DeleteSection(cINI *root, const char *name);
+void cINI_DeleteSectionCaseSensitive(cINI *root, const char *name);

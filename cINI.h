@@ -51,8 +51,8 @@ const char * cINI_GetErrorPtr(void);
 const char * cINI_GetEntryValue(const cINI * const entry);
 bool cINI_SetEntryValue(cINI * entry, const char *value);
 
-bool cINI_GetValue(const cINI * const root, const char *name, const char * const key);
-bool cINI_SetValue(const cINI * const root, const char *name, const char * const key, const char * value);
+const char * cINI_GetValue(cINI * root, const char *name, const char * const key);
+bool cINI_SetValue(cINI * root, const char *name, const char * const key, const char * value);
 
 bool cINI_IsEntry(const cINI * const item);
 bool cINI_IsSection(const cINI * const item);
