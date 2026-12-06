@@ -31,13 +31,16 @@ typedef struct cINI {
 const char* cINI_Version(void);
 
 cINI * cINI_Parse(const char *value);
+cINI * cINI_ParseWithOpts(const char *value, const char **return_parse_end);
+cINI * cINI_ParseWithLengthOpts(const char *value, size_t buffer_length, const char **return_parse_end);
+cINI * cINI_ParseWithLength(const char *value, size_t buffer_length);
 
 char * cINI_Print(const cINI *item);
 void cINI_Delete(cINI *item);
 
-cINI *cINI_GetSection(const cINI * const root, const char * const name);
-cINI * cINI_GetSectionCaseSensitive(const cINI * const root, const char * const name);
-bool cINI_HasSection(const cINI * const root, const char *name);
+cINI *cINI_GetSection(cINI * root, const char * const name);
+cINI * cINI_GetSectionCaseSensitive(cINI * root, const char * const name);
+bool cINI_HasSection(cINI * root, const char *name);
 
 cINI * cINI_GetEntry(const cINI * const section, const char * const key);
 cINI * cINI_GetEntryCaseSensitive(const cINI * const section, const char * const key);
@@ -54,6 +57,7 @@ bool cINI_SetValue(const cINI * const root, const char *name, const char * const
 bool cINI_IsEntry(const cINI * const item);
 bool cINI_IsSection(const cINI * const item);
 
+cINI * cINI_Create(void); /* global section */
 cINI * cINI_CreateEntry(void);
 cINI * cINI_CreateSection(void);
 

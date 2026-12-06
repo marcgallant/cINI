@@ -26,6 +26,30 @@ const char* cINI_Version(void)
     return version;
 }
 
+/* Case insensitive string comparison, doesn't consider two NULL pointers equal though */
+static int case_insensitive_strcmp(const unsigned char *string1, const unsigned char *string2)
+{
+    if ((string1 == NULL) || (string2 == NULL))
+    {
+        return 1;
+    }
+
+    if (string1 == string2)
+    {
+        return 0;
+    }
+
+    for(; tolower(*string1) == tolower(*string2); (void)string1++, string2++)
+    {
+        if (*string1 == '\0')
+        {
+            return 0;
+        }
+    }
+
+    return tolower(*string1) - tolower(*string2);
+}
+
 static cINI *cINI_New_Item(void)
 {
     cINI* node = (cINI *)calloc(1, sizeof(cINI));
@@ -1057,6 +1081,102 @@ cINI * cINI_Parse(const char *value)
 cINI * cINI_ParseWithLength(const char *value, size_t buffer_length)
 {
     return cINI_ParseWithLengthOpts(value, buffer_length, 0);
+}
+
+static cINI *get_section(cINI * root, const char * const name, const bool case_sensitive)
+{
+    cINI *current_section = root;
+
+    if (!cINI_IsSection(current_section))
+    {
+        return NULL;
+    }
+
+    if (name == NULL)
+    {
+        return current_section;
+    }
+
+    current_section = root->next;
+    if (case_sensitive)
+    {
+        while (current_section != NULL && strcmp(name, current_section->name) != 0)
+        {
+            current_section = current_section->next;
+        }
+    }
+    else
+    {
+        while ((current_section != NULL) && (case_insensitive_strcmp((const unsigned char*)name, (const unsigned char*)(current_section->name)) != 0))
+        {
+            current_section = current_section->next;
+        }
+    }
+
+    return current_section;
+}
+
+cINI *cINI_GetSection(cINI * root, const char * const name)
+{
+    return get_section(root, name, false);
+}
+
+cINI * cINI_GetSectionCaseSensitive(cINI * root, const char * const name)
+{
+    return get_section(root, name, true);
+}
+
+bool cINI_HasSection(cINI * root, const char *name)
+{
+    return cINI_GetSection(root, name) ? 1 : 0;
+}
+
+static cINI *get_entry(const cINI * const section, const char * const key, const bool case_sensitive)
+{
+    cINI *current_entry = NULL;
+
+    if (!cINI_IsSection(section) || key == NULL)
+    {
+        return NULL;
+    }
+
+    current_entry = section->child;
+    if (case_sensitive)
+    {
+        while (current_entry != NULL && current_entry->name != NULL && strcmp(key, current_entry->name) != 0)
+        {
+            current_entry = current_entry->next;
+        }
+    }
+    else
+    {
+        while ((current_entry != NULL) && (case_insensitive_strcmp((const unsigned char*)key, (const unsigned char*)(current_entry->name)) != 0))
+        {
+            current_entry = current_entry->next;
+        }
+    }
+
+    if (current_entry == NULL || current_entry->name == NULL)
+    {
+        return NULL;
+    }
+
+    return current_entry;
+}
+
+cINI * cINI_GetEntry(const cINI * const section, const char * const key)
+{
+    return get_entry(section, key, false);
+}
+
+cINI * cINI_GetEntryCaseSensitive(const cINI * const section, const char * const key)
+{
+    return get_entry(section, key, true);
+}
+
+bool cINI_HasEntry(const cINI * const section, const char *key)
+{
+    return cINI_GetEntry(section, key) ? 1 : 0;
 }
 
 bool cINI_IsEntry(const cINI * const item)
